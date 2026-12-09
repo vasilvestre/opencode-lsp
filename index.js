@@ -3,7 +3,7 @@
 // starts the server itself and answers from it.
 
 import { existsSync, statSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { clientFor, formatDiagnostics, languageId } from './client.js'
 
@@ -27,6 +27,46 @@ export function projectRoot(file, fallback) {
     if (parent === dir) return fallback
     dir = parent
   }
+}
+
+// Languages whose server was already installed when this was written. A user
+// adds one with `{"servers": {"java": {...}}}`; the rest keep working.
+export const DEFAULT_SERVERS = {
+  python: {
+    command: ['pyright-langserver', '--stdio'],
+    extensions: ['.py'],
+    markers: ['pyproject.toml', 'setup.py', 'setup.cfg', 'requirements.txt'],
+  },
+  rust: { command: ['rust-analyzer'], extensions: ['.rs'], markers: ['Cargo.toml'] },
+  go: { command: ['gopls'], extensions: ['.go'], markers: ['go.mod'] },
+}
+
+export function serverFor(file, servers) {
+  const extension = extname(file)
+  for (const [language, server] of Object.entries(servers)) {
+    if (server.extensions.includes(extension)) return { language, ...server }
+  }
+  return undefined
+}
+
+// The server indexes a project, not a file, so the root is the nearest
+// directory holding the language's project file, or the repo root.
+export function markerRoot(file, markers, fallback) {
+  let dir = dirname(resolve(file))
+  for (;;) {
+    if (markers.some((marker) => existsSync(join(dir, marker)))) return dir
+    const parent = dirname(dir)
+    if (parent === dir) return fallback
+    dir = parent
+  }
+}
+
+export function checkSourceFile(file, base) {
+  if (typeof file !== 'string' || file.length === 0) throw new Error('`file` must be a path')
+  const path = resolve(base ?? process.cwd(), file)
+  if (!existsSync(path)) throw new Error(`no such file: ${path}`)
+  if (!statSync(path).isFile()) throw new Error(`not a file: ${path}`)
+  return path
 }
 
 export function checkFile(file, base) {
@@ -82,6 +122,10 @@ const POSITION_SCHEMA = {
   additionalProperties: false,
 }
 
+// V2 rejects a result carrying an `output` key unless the tool declares what
+// that output is. Every tool here answers with one block of text.
+const TEXT_OUTPUT = { type: 'string' }
+
 const FILE_SCHEMA = {
   type: 'object',
   properties: {
@@ -97,21 +141,40 @@ export const TOOLS = {
     description:
       'Errors and warnings for one PHP or Twig file. In a Symfony project with a .symfony-lsp.json file, it also reports missing route parameters, missing templates and deprecated config keys. Use it before running a build or a test suite.',
     input: FILE_SCHEMA,
+    output: TEXT_OUTPUT,
   },
   php_definition: {
     name: 'php_definition',
     description: 'Where the symbol at this position is declared.',
     input: POSITION_SCHEMA,
+    output: TEXT_OUTPUT,
   },
   php_references: {
     name: 'php_references',
     description: 'Every place the symbol at this position is used across the project.',
     input: POSITION_SCHEMA,
+    output: TEXT_OUTPUT,
   },
   php_hover: {
     name: 'php_hover',
     description: 'Signature and docblock of the symbol at this position.',
     input: POSITION_SCHEMA,
+    output: TEXT_OUTPUT,
+  },
+  lsp_diagnostics: {
+    name: 'lsp_diagnostics',
+    description:
+      'Errors and warnings for one Python, Rust or Go file, from that language server. Use it after an edit, before running a build or a test suite. PHP and Twig go to php_diagnostics.',
+    input: {
+      type: 'object',
+      properties: {
+        file: { type: 'string', description: 'Source file, absolute or relative to the project' },
+        timeoutMs: { type: 'number', description: 'How long to wait for the server, default 15000' },
+      },
+      required: ['file'],
+      additionalProperties: false,
+    },
+    output: TEXT_OUTPUT,
   },
 }
 
@@ -123,6 +186,7 @@ export default {
     const command = options.command ?? ['intelephense', '--stdio']
     const timeoutMs = options.timeoutMs ?? 30000
     const fallback = ctx?.directory ?? process.cwd()
+    const servers = { ...DEFAULT_SERVERS, ...(options.servers ?? {}) }
 
     // resolve() against the worktree, so a relative path from the agent lands
     // where the agent thinks it does.
@@ -150,17 +214,17 @@ export default {
           // The push that follows the index is the real answer; the earlier
           // empty one is cached, so read past it.
           const fresh = await lsp.waitForDiagnostics(uri, 15000, { fresh: true })
-          if (fresh !== null) return formatDiagnostics(fresh, path)
+          if (fresh !== null) return { output: formatDiagnostics(fresh, path) }
         }
         const diagnostics = await lsp.waitForDiagnostics(uri, timeoutMs)
-        if (diagnostics === null) return `${path}: no diagnostics arrived within ${timeoutMs}ms`
-        return formatDiagnostics(diagnostics, path)
+        if (diagnostics === null) return { output: `${path}: no diagnostics arrived within ${timeoutMs}ms` }
+        return { output: formatDiagnostics(diagnostics, path) }
       },
       async php_definition(input) {
         const path = target(input.file)
         const lsp = client(path)
         const result = await lsp.request('textDocument/definition', await lsp.position(path, input.line, input.column))
-        return formatLocations(result, 'definition')
+        return { output: formatLocations(result, 'definition') }
       },
       async php_references(input) {
         const path = target(input.file)
@@ -170,13 +234,31 @@ export default {
           ...params,
           context: { includeDeclaration: true },
         })
-        return formatLocations(result, 'references')
+        return { output: formatLocations(result, 'references') }
       },
       async php_hover(input) {
         const path = target(input.file)
         const lsp = client(path)
         const result = await lsp.request('textDocument/hover', await lsp.position(path, input.line, input.column))
-        return formatHover(result)
+        return { output: formatHover(result) }
+      },
+      async lsp_diagnostics({ file, timeoutMs: wait }) {
+        const path = checkSourceFile(file, fallback)
+        const server = serverFor(path, servers)
+        if (!server) throw new Error(`no language server configured for ${extname(path)}`)
+        // A cold rust-analyzer indexes for a minute; blocking the agent that
+        // long costs more than asking it to call again.
+        const deadline = wait ?? 15000
+        const lsp = clientFor({
+          root: markerRoot(path, [...server.markers, '.git'], fallback),
+          command: server.command,
+          timeoutMs,
+          language: () => server.language,
+        })
+        const diagnostics = await lsp.check(path, deadline)
+        if (diagnostics === null)
+          return { output: `${path}: ${server.command[0]} has not answered yet (starting or indexing). Call again in a few seconds.` }
+        return { output: formatDiagnostics(diagnostics, path) }
       },
     }
 

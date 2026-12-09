@@ -96,6 +96,16 @@ export class PhpLsp {
     this.child.stdout.on('data', (chunk) => {
       for (const message of readFrames(this.state, chunk)) this.handle(message)
     })
+    // A server that cannot start must fail fast, not sit until the initialize
+    // timeout. Missing binaries surface here.
+    this.child.on('error', (error) => {
+      this.child = null
+      for (const { reject, timer } of this.pending.values()) {
+        clearTimeout(timer)
+        reject(error)
+      }
+      this.pending.clear()
+    })
     // A server that dies must not leave the plugin holding a dead handle.
     this.child.on('exit', () => {
       this.child = null
@@ -115,6 +125,16 @@ export class PhpLsp {
     if (message.method === '$/progress' && message.params?.value?.message === 'Runtime index ready') {
       this.indexed = true
       for (const resolve of this.indexWaiters.splice(0)) resolve()
+      return
+    }
+    // rust-analyzer sends no diagnostic until its index is built, and only
+    // says so through progress. Any other server keeps `indexed` false and
+    // never waits.
+    if (message.method === '$/progress' && /index/i.test(String(message.params?.token ?? ''))) {
+      if (message.params?.value?.kind === 'end') {
+        this.indexed = true
+        for (const resolve of this.indexWaiters.splice(0)) resolve()
+      }
       return
     }
     if (message.method === 'textDocument/publishDiagnostics') {
@@ -190,6 +210,8 @@ export class PhpLsp {
       },
     })
     await this.ready
+    const result = await this.ready
+    this.pull = Boolean(result?.capabilities?.diagnosticProvider)
     this.notify({ jsonrpc: '2.0', method: 'initialized', params: {} })
   }
 
@@ -207,6 +229,46 @@ export class PhpLsp {
     })
     this.opened.add(uri)
     return uri
+  }
+
+  // Re-read the file as a fresh document. A server caches what it was given at
+  // didOpen and answers from that copy, so a second check of an edited file
+  // would report the first version. didClose + didOpen forces a new publish on
+  // every server tested (pyright, gopls, rust-analyzer).
+  async sync(file) {
+    const uri = await this.open(file)
+    if (this.opened.has(uri)) {
+      this.notify({ jsonrpc: '2.0', method: 'textDocument/didClose', params: { textDocument: { uri } } })
+      this.opened.delete(uri)
+      this.diagnostics.delete(uri)
+    }
+    return this.open(file)
+  }
+
+  async check(file, timeoutMs = this.timeoutMs) {
+    const uri = await this.sync(file)
+    return this.pull ? this.pollDiagnostics(uri, timeoutMs) : this.waitForDiagnostics(uri, timeoutMs, { fresh: true })
+  }
+
+  // Some servers never push. rust-analyzer answers only this request, and only
+  // once its analysis is done, so ask again until it has something to say.
+  // shortcut: a clean file waits the whole timeout, because an empty answer
+  // means either "clean" or "not analysed yet". Upgrade when the server
+  // exposes a ready signal.
+  async pollDiagnostics(uri, timeoutMs) {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      let diagnostics = null
+      try {
+        const result = await this.request('textDocument/diagnostic', { textDocument: { uri } }, Math.max(1000, deadline - Date.now()))
+        diagnostics = result?.items ?? []
+      } catch {
+        // rust-analyzer cancels the request while it is still loading the crate.
+      }
+      if (diagnostics !== null && diagnostics.length > 0) return diagnostics
+      if (Date.now() + 2000 > deadline) return diagnostics
+      await new Promise((resolve) => setTimeout(resolve, 2000))
+    }
   }
 
   // The server pushes diagnostics when it is ready. Wait for the push that

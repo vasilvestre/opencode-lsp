@@ -1,6 +1,6 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -10,7 +10,17 @@ after(() => disposeAll())
 import { fileURLToPath } from 'node:url'
 
 import { PhpLsp, disposeAll, frame, readFrames, formatDiagnostics, languageId } from './client.js'
-import plugin, { TOOLS, checkFile, formatHover, formatLocations as locations, projectRoot } from './index.js'
+import plugin, {
+  TOOLS,
+  checkFile,
+  checkSourceFile,
+  formatHover,
+  formatLocations as locations,
+  markerRoot,
+  projectRoot,
+  serverFor,
+  DEFAULT_SERVERS,
+} from './index.js'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const FAKE = join(here, 'fixtures', 'fake-lsp.mjs')
@@ -206,8 +216,8 @@ test('the registered diagnostics tool returns the server errors', async () => {
   try {
     await plugin.setup(ctx)
     const tool = added.find((t) => t.name === 'php_diagnostics')
-    const text = await tool.execute({ file: 'Broken.php' })
-    assert.match(text, /:5:3 error \[phpstan\]/)
+    const { output } = await tool.execute({ file: 'Broken.php' })
+    assert.match(output, /:5:3 error \[phpstan\]/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -228,4 +238,32 @@ test('a bad call throws a readable error', async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('serverFor maps an extension to its language and server', () => {
+  assert.equal(serverFor('a/b/app.py', DEFAULT_SERVERS).language, 'python')
+  assert.equal(serverFor('main.rs', DEFAULT_SERVERS).command[0], 'rust-analyzer')
+  assert.equal(serverFor('main.go', DEFAULT_SERVERS).language, 'go')
+  assert.equal(serverFor('page.tsx', DEFAULT_SERVERS), undefined)
+})
+
+test('markerRoot walks up to the project file, then falls back', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'marker-'))
+  const deep = join(dir, 'src', 'pkg')
+  mkdirSync(deep, { recursive: true })
+  writeFileSync(join(dir, 'pyproject.toml'), '')
+  const file = join(deep, 'app.py')
+  writeFileSync(file, 'x = 1\n')
+  assert.equal(markerRoot(file, ['pyproject.toml'], '/nowhere'), dir)
+  assert.equal(markerRoot(file, ['Cargo.toml'], '/nowhere'), '/nowhere')
+  rmSync(dir, { recursive: true, force: true })
+})
+
+test('checkSourceFile accepts a non-PHP file and rejects a missing one', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'src-'))
+  const file = join(dir, 'app.py')
+  writeFileSync(file, 'x = 1\n')
+  assert.equal(checkSourceFile('app.py', dir), file)
+  assert.throws(() => checkSourceFile('missing.py', dir), /no such file/)
+  rmSync(dir, { recursive: true, force: true })
 })

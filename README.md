@@ -38,6 +38,31 @@ npm install -g intelephense
 | `php_definition` | intelephense | Where the symbol at this position is declared |
 | `php_references` | intelephense | Every use of the symbol across the project |
 | `php_hover` | intelephense | Signature and docblock of the symbol |
+| `lsp_diagnostics` | pyright, rust-analyzer, gopls | Errors and warnings for one Python, Rust or Go file |
+
+## Other languages
+
+OpenCode v2 ships no language server, so `lsp_diagnostics` starts one itself:
+
+| Language | Server | Project file |
+| --- | --- | --- |
+| Python | `pyright-langserver --stdio` | `pyproject.toml`, `setup.py`, `setup.cfg`, `requirements.txt` |
+| Rust | `rust-analyzer` | `Cargo.toml` |
+| Go | `gopls` | `go.mod` |
+
+The server indexes the whole project, so the file that marks the project root
+also decides which files the server sees. Add another language with a plugin
+option; the defaults stay:
+
+```jsonc
+{ "plugins": [["/path/to/opencode-php-lsp", {
+  "servers": { "java": { "command": ["jdtls"], "extensions": [".java"], "markers": ["pom.xml"] } }
+}]] }
+```
+
+`lsp_diagnostics` takes 15 seconds by default. A cold rust-analyzer needs about
+20, so a first call may answer "has not answered yet (starting or indexing)":
+call it again, the server stays warm. Pass `timeoutMs` to wait longer in one go.
 
 ## Symfony projects
 
