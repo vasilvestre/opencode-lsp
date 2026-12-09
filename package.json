@@ -1,7 +1,7 @@
 {
-  "name": "@vasilvestre/opencode-php-lsp",
-  "version": "0.2.0",
-  "description": "PHP tools for OpenCode v2: diagnostics, definition, references and hover from real language servers",
+  "name": "@vasilvestre/opencode-lsp",
+  "version": "0.3.0",
+  "description": "Language-server tools for OpenCode v2: PHP, Twig, Python, Rust and Go diagnostics from real servers",
   "keywords": [
     "opencode",
     "opencode-plugin",
@@ -14,13 +14,13 @@
     "name": "vasilvestre",
     "url": "https://github.com/vasilvestre"
   },
-  "homepage": "https://github.com/vasilvestre/opencode-php-lsp#readme",
+  "homepage": "https://github.com/vasilvestre/opencode-lsp#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/vasilvestre/opencode-php-lsp.git"
+    "url": "git+https://github.com/vasilvestre/opencode-lsp.git"
   },
   "bugs": {
-    "url": "https://github.com/vasilvestre/opencode-php-lsp/issues"
+    "url": "https://github.com/vasilvestre/opencode-lsp/issues"
   },
   "type": "module",
   "main": "./index.js",

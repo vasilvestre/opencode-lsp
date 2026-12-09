@@ -179,7 +179,7 @@ export const TOOLS = {
 }
 
 export default {
-  id: 'vasilvestre.opencode-php-lsp',
+  id: 'vasilvestre.opencode-lsp',
 
   async setup(ctx) {
     const options = ctx?.options ?? {}

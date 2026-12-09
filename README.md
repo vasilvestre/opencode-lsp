@@ -1,8 +1,9 @@
-# opencode-php-lsp
+# opencode-lsp
 
-PHP tools for OpenCode v2, backed by real language servers. OpenCode v2 runs no
-language server of its own ([#38528](https://github.com/anomalyco/opencode/issues/38528)),
-so the plugin starts one and answers from it.
+Language-server tools for OpenCode v2: PHP, Twig, Python, Rust and Go, backed
+by real language servers. OpenCode v2 runs no language server of its own
+([#38528](https://github.com/anomalyco/opencode/issues/38528)), so the plugin
+starts one and answers from it.
 
 ```
 php_diagnostics   templates/Admin/Page/_treeWithButtons.html.twig
@@ -15,12 +16,12 @@ php_definition   src/Fixture/PageFixture.php:29:12
 ## Install
 
 ```bash
-opencode plugin add @vasilvestre/opencode-php-lsp
+opencode plugin add @vasilvestre/opencode-lsp
 ```
 
 ```jsonc
 {
-  "plugins": ["@vasilvestre/opencode-php-lsp"]
+  "plugins": ["@vasilvestre/opencode-lsp"]
 }
 ```
 
@@ -55,7 +56,7 @@ also decides which files the server sees. Add another language with a plugin
 option; the defaults stay:
 
 ```jsonc
-{ "plugins": [["/path/to/opencode-php-lsp", {
+{ "plugins": [["/path/to/opencode-lsp", {
   "servers": { "java": { "command": ["jdtls"], "extensions": [".java"], "markers": ["pom.xml"] } }
 }]] }
 ```
