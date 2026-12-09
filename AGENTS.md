@@ -2,15 +2,16 @@
 
 ## What this repo ships
 
-One OpenCode v2 plugin. It starts a PHP language server and answers four tools
-from it, because OpenCode v2 runs no language server of its own
-([#38528](https://github.com/anomalyco/opencode/issues/38528)).
+One OpenCode v2 plugin. It starts a language server and answers five tools from
+it, because OpenCode v2 runs no language server of its own
+([#38528](https://github.com/anomalyco/opencode/issues/38528)). PHP and Twig use
+intelephense or Symfony Language Tools; Python, Rust and Go use their own server.
 
 ## Layout
 
 | File | Role |
 | --- | --- |
-| `index.js` | The plugin: tools, schemas, the Symfony switch |
+| `index.js` | The plugin: tools, schemas, `DEFAULT_SERVERS`, the Symfony switch |
 | `client.js` | LSP client over stdio, one process per project root |
 | `index.test.mjs` | The whole test suite, `node --test` |
 | `fixtures/fake-lsp.mjs` | A fake server, so the suite needs no PHP |
@@ -25,6 +26,12 @@ from it, because OpenCode v2 runs no language server of its own
   `symfony-lsp` answers `null` for all three; do not route them there.
 - The plugin reads `.symfony-lsp.json` only to decide which server to use. The
   server reads it itself. Do not parse its contents here.
+- Diagnostics arrive two ways. pyright, gopls and symfony-lsp push them;
+  rust-analyzer only answers `textDocument/diagnostic`, and only after it has
+  indexed. `client.check()` picks the mode from `capabilities.diagnosticProvider`,
+  so a new server needs no special case.
+- A tool returns `{ output: string }` and declares `output` in its schema. A bare
+  string crashes the runtime.
 - No dependency outside `node:` builtins.
 
 ## The Symfony path

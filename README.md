@@ -25,7 +25,9 @@ opencode plugin add @vasilvestre/opencode-lsp
 }
 ```
 
-Requires OpenCode 2 and `intelephense` on `PATH`:
+Requires OpenCode 2. The plugin has no dependency. The PHP tools also need
+`intelephense`, or `symfony-lsp` in a Symfony project; each other language needs
+its own server, listed under [Other languages](#other-languages).
 
 ```bash
 npm install -g intelephense
