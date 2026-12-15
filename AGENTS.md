@@ -32,7 +32,8 @@ intelephense or Symfony Language Tools; Python, Rust and Go use their own server
   so a new server needs no special case.
 - A tool returns `{ output: string }` and declares `output` in its schema. A bare
   string crashes the runtime.
-- No dependency outside `node:` builtins.
+- The only runtime dependency is `@vasilvestre/opencode-plugin-kit`; everything
+  else uses `node:` builtins.
 
 ## The Symfony path
 

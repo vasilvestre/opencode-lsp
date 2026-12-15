@@ -25,7 +25,8 @@ opencode plugin add @vasilvestre/opencode-lsp
 }
 ```
 
-Requires OpenCode 2. The plugin has no dependency. The PHP tools also need
+Requires OpenCode 2. The plugin's one dependency is
+`@vasilvestre/opencode-plugin-kit`, installed by npm. The PHP tools also need
 `intelephense`, or `symfony-lsp` in a Symfony project; each other language needs
 its own server, listed under [Other languages](#other-languages).
 
