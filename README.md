@@ -95,6 +95,32 @@ Rules that bite:
   the Twig index is built. The process stays alive afterwards, so every later
   call answers from memory.
 
+`php_diagnostics` waits up to 30 seconds for the runtime index. Set
+`symfonyTimeoutMs` in the plugin options to change that limit. When the index
+does not arrive, or when `symfony-lsp` prints `project bridge failed` on
+stderr, the tool throws an error with the end of the server's stderr, so a
+stopped container is reported at once.
+
+## Logging
+
+Tool calls write nothing by default. Turn logging on with the `log` plugin
+option or the `OPENCODE_PLUGIN_LOG` environment variable. Set it to `true` or
+`1` to write to `~/.local/share/opencode/plugin-metrics.jsonl`, or set a path to
+write somewhere else. An empty value turns logging off.
+
+```jsonc
+{ "plugins": [["/path/to/opencode-lsp", { "log": true }]] }
+```
+
+The plugin appends one JSON line per tool call:
+
+```json
+{"ts":"2026-12-15T10:00:00.000Z","plugin":"opencode-lsp","event":"call","tool":"php_diagnostics","server":"intelephense","ok":true,"durationMs":42,"branch":"default","error":null}
+```
+
+`branch` is `symfony`, `default` or `none`. `error` is a short message or
+`null`. Logging errors never break a tool call.
+
 ## Known limits
 
 - The Symfony server answers diagnostics only. Definition, references and hover

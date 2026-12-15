@@ -1,6 +1,6 @@
 import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -24,6 +24,7 @@ import plugin, {
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 const FAKE = join(here, 'fixtures', 'fake-lsp.mjs')
+const NO_INDEX = join(here, 'fixtures', 'no-index-lsp.mjs')
 
 function project() {
   const dir = mkdtempSync(join(tmpdir(), 'php-lsp-'))
@@ -200,6 +201,84 @@ test('setup registers the four tools on the tool draft', async () => {
       assert.equal(tool.options.codemode, false)
       assert.ok(tool.input.properties.file)
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('waitForIndex rejects with the stderr tail when the index never arrives', async () => {
+  const dir = project()
+  const lsp = new PhpLsp({ command: [process.execPath, NO_INDEX], root: dir, timeoutMs: 5000 })
+  try {
+    await lsp.initialize()
+    const started = Date.now()
+    await assert.rejects(
+      () => lsp.waitForIndex(300),
+      /did not finish indexing.*stuck before the runtime index/s,
+    )
+    assert.ok(Date.now() - started < 3000)
+  } finally {
+    await lsp.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a project bridge failure on stderr fails before the timeout', async () => {
+  const dir = project()
+  const lsp = new PhpLsp({ command: [process.execPath, NO_INDEX, 'bridge'], root: dir, timeoutMs: 5000 })
+  const started = Date.now()
+  try {
+    await assert.rejects(() => lsp.initialize(), /project bridge failed/)
+    assert.ok(Date.now() - started < 2000)
+  } finally {
+    await lsp.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a relative path resolves against ctx.location.directory', async () => {
+  const dir = project()
+  const added = []
+  const ctx = {
+    options: { command: [process.execPath, FAKE], timeoutMs: 5000 },
+    location: { directory: dir },
+    tool: { transform: async (fn) => fn({ add: (tool) => added.push(tool) }) },
+  }
+  try {
+    await plugin.setup(ctx)
+    const tool = added.find((t) => t.name === 'php_diagnostics')
+    const { output } = await tool.execute({ file: 'Broken.php' })
+    assert.match(output, /:5:3 error \[phpstan\]/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the log option writes one JSON line per tool call', async () => {
+  const dir = project()
+  const logFile = join(dir, 'metrics.jsonl')
+  const added = []
+  const ctx = {
+    options: { command: [process.execPath, FAKE], timeoutMs: 5000, log: logFile },
+    directory: dir,
+    tool: { transform: async (fn) => fn({ add: (tool) => added.push(tool) }) },
+  }
+  try {
+    await plugin.setup(ctx)
+    const tool = added.find((t) => t.name === 'php_diagnostics')
+    await tool.execute({ file: 'Broken.php' })
+    const lines = readFileSync(logFile, 'utf8').trim().split('\n')
+    assert.equal(lines.length, 1)
+    const entry = JSON.parse(lines[0])
+    assert.equal(entry.plugin, 'opencode-lsp')
+    assert.equal(entry.event, 'call')
+    assert.equal(entry.tool, 'php_diagnostics')
+    assert.equal(entry.ok, true)
+    assert.equal(entry.branch, 'default')
+    assert.equal(entry.server, process.execPath)
+    assert.equal(entry.error, null)
+    assert.ok(entry.durationMs >= 0)
+    assert.ok(entry.ts)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

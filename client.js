@@ -79,12 +79,15 @@ export class PhpLsp {
     this.waiters = new Map()
     this.opened = new Set()
     this.stderr = ''
+    this.startError = null
     this.indexed = false
     this.indexWaiters = []
   }
 
   start() {
     if (this.child) return this.child
+    this.stderr = ''
+    this.startError = null
     this.child = spawn(this.command[0], this.command.slice(1), {
       cwd: this.root,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -92,6 +95,11 @@ export class PhpLsp {
     })
     this.child.stderr.on('data', (chunk) => {
       this.stderr = (this.stderr + chunk.toString()).slice(-2000)
+      // symfony-lsp prints this when the PHP bridge cannot start. Waiting for
+      // the index would only burn the timeout.
+      if (/project bridge failed/i.test(this.stderr)) {
+        this.fail(new Error(`language server failed: ${this.stderrTail()}`))
+      }
     })
     this.child.stdout.on('data', (chunk) => {
       for (const message of readFrames(this.state, chunk)) this.handle(message)
@@ -100,22 +108,46 @@ export class PhpLsp {
     // timeout. Missing binaries surface here.
     this.child.on('error', (error) => {
       this.child = null
-      for (const { reject, timer } of this.pending.values()) {
-        clearTimeout(timer)
-        reject(error)
-      }
-      this.pending.clear()
+      this.fail(error)
     })
     // A server that dies must not leave the plugin holding a dead handle.
     this.child.on('exit', () => {
       this.child = null
-      for (const { reject, timer } of this.pending.values()) {
-        clearTimeout(timer)
-        reject(new Error(`language server exited. ${this.stderr.trim()}`))
-      }
-      this.pending.clear()
+      this.fail(new Error(`language server exited. ${this.stderrTail()}`))
     })
     return this.child
+  }
+
+  // Reject every waiter at once. A failed start must not leave a caller
+  // holding a timer.
+  fail(error) {
+    this.startError = error
+    for (const { reject, timer } of this.pending.values()) {
+      clearTimeout(timer)
+      reject(error)
+    }
+    this.pending.clear()
+    for (const waiter of this.indexWaiters.splice(0)) {
+      clearTimeout(waiter.timer)
+      waiter.reject(error)
+    }
+    for (const [uri, waiter] of this.waiters) {
+      this.waiters.delete(uri)
+      waiter(null, error)
+    }
+  }
+
+  stderrTail() {
+    const lines = this.stderr.trim().split('\n').filter(Boolean)
+    return lines.slice(-3).join(' | ')
+  }
+
+  markIndexed() {
+    this.indexed = true
+    for (const waiter of this.indexWaiters.splice(0)) {
+      clearTimeout(waiter.timer)
+      waiter.resolve()
+    }
   }
 
   handle(message) {
@@ -123,18 +155,14 @@ export class PhpLsp {
     // application, then publishes again once its runtime index is ready. The
     // second push is the answer, so the caller waits for that index first.
     if (message.method === '$/progress' && message.params?.value?.message === 'Runtime index ready') {
-      this.indexed = true
-      for (const resolve of this.indexWaiters.splice(0)) resolve()
+      this.markIndexed()
       return
     }
     // rust-analyzer sends no diagnostic until its index is built, and only
     // says so through progress. Any other server keeps `indexed` false and
     // never waits.
     if (message.method === '$/progress' && /index/i.test(String(message.params?.token ?? ''))) {
-      if (message.params?.value?.kind === 'end') {
-        this.indexed = true
-        for (const resolve of this.indexWaiters.splice(0)) resolve()
-      }
+      if (message.params?.value?.kind === 'end') this.markIndexed()
       return
     }
     if (message.method === 'textDocument/publishDiagnostics') {
@@ -276,25 +304,32 @@ export class PhpLsp {
   // slower than any fixed sleep.
   waitForIndex(timeoutMs = this.timeoutMs) {
     if (this.indexed) return Promise.resolve()
-    return new Promise((resolve) => {
-      const timer = setTimeout(resolve, timeoutMs)
-      this.indexWaiters.push(() => {
-        clearTimeout(timer)
-        resolve()
-      })
+    if (this.startError) return Promise.reject(this.startError)
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          this.indexWaiters = this.indexWaiters.filter((item) => item !== waiter)
+          const tail = this.stderrTail()
+          reject(new Error(`language server did not finish indexing within ${timeoutMs}ms${tail ? `: ${tail}` : ''}`))
+        }, timeoutMs),
+      }
+      this.indexWaiters.push(waiter)
     })
   }
 
   async waitForDiagnostics(uri, timeoutMs = this.timeoutMs, { fresh = false } = {}) {
     if (!fresh && this.diagnostics.has(uri)) return this.diagnostics.get(uri)
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.waiters.delete(uri)
         resolve(null)
       }, timeoutMs)
-      this.waiters.set(uri, (value) => {
+      this.waiters.set(uri, (value, error) => {
         clearTimeout(timer)
-        resolve(value)
+        if (error) reject(error)
+        else resolve(value)
       })
     })
   }

@@ -2,7 +2,8 @@
 // no language server of its own (anomalyco/opencode#38528), so the plugin
 // starts the server itself and answers from it.
 
-import { existsSync, statSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { clientFor, formatDiagnostics, languageId } from './client.js'
@@ -178,6 +179,37 @@ export const TOOLS = {
   },
 }
 
+// Opt-in metrics: one JSON line per tool call. An absent or empty setting is a
+// no-op, so the plugin writes nothing unless asked.
+function logTarget(options) {
+  const value = options?.log ?? process.env.OPENCODE_PLUGIN_LOG
+  if (value === true || value === '1') return join(homedir(), '.local/share/opencode/plugin-metrics.jsonl')
+  if (typeof value === 'string' && value.length > 0) return value
+  return null
+}
+
+function callLogger(options) {
+  const target = logTarget(options)
+  if (!target) return () => {}
+  let ready = false
+  return (entry) => {
+    try {
+      if (!ready) {
+        mkdirSync(dirname(target), { recursive: true })
+        ready = true
+      }
+      appendFileSync(
+        target,
+        `${JSON.stringify({ ts: new Date().toISOString(), plugin: 'opencode-lsp', event: 'call', ...entry })}\n`,
+      )
+    } catch {
+      // Metrics must never break a tool call.
+    }
+  }
+}
+
+const shortError = (error) => String(error?.message ?? error).split('\n')[0].slice(0, 200)
+
 export default {
   id: 'vasilvestre.opencode-lsp',
 
@@ -185,8 +217,11 @@ export default {
     const options = ctx?.options ?? {}
     const command = options.command ?? ['intelephense', '--stdio']
     const timeoutMs = options.timeoutMs ?? 30000
-    const fallback = ctx?.directory ?? process.cwd()
+    const symfonyTimeoutMs = options.symfonyTimeoutMs ?? 30000
+    const fallback =
+      ctx?.location?.directory ?? ctx?.location?.project?.directory ?? ctx?.directory ?? process.cwd()
     const servers = { ...DEFAULT_SERVERS, ...(options.servers ?? {}) }
+    const log = callLogger(options)
 
     // resolve() against the worktree, so a relative path from the agent lands
     // where the agent thinks it does.
@@ -194,23 +229,25 @@ export default {
     const client = (file) => clientFor({ root: projectRoot(file, fallback), command, timeoutMs })
 
     const handlers = {
-      async php_diagnostics({ file }) {
+      async php_diagnostics({ file }, meta) {
         const path = checkAnyFile(file, fallback)
         const root = projectRoot(path, fallback)
         const symfony = symfonyAvailable(root)
         if (!symfony && !languageId(path)) throw new Error(`not a PHP file: ${path}`)
+        meta.branch = symfony ? 'symfony' : 'default'
+        meta.server = symfony ? 'symfony-lsp' : command[0]
         const lsp = symfony
           ? clientFor({
               root,
               command: ['symfony-lsp'],
-              timeoutMs: options.symfonyTimeoutMs ?? 120000,
+              timeoutMs: symfonyTimeoutMs,
               initializationOptions: { workspaceTrust: true },
               language: twigOrPhp,
             })
           : client(path)
         const uri = await lsp.open(path)
         if (symfony) {
-          await lsp.waitForIndex(options.symfonyTimeoutMs ?? 120000)
+          await lsp.waitForIndex(symfonyTimeoutMs)
           // The push that follows the index is the real answer; the earlier
           // empty one is cached, so read past it.
           const fresh = await lsp.waitForDiagnostics(uri, 15000, { fresh: true })
@@ -220,14 +257,18 @@ export default {
         if (diagnostics === null) return { output: `${path}: no diagnostics arrived within ${timeoutMs}ms` }
         return { output: formatDiagnostics(diagnostics, path) }
       },
-      async php_definition(input) {
+      async php_definition(input, meta) {
         const path = target(input.file)
+        meta.branch = 'default'
+        meta.server = command[0]
         const lsp = client(path)
         const result = await lsp.request('textDocument/definition', await lsp.position(path, input.line, input.column))
         return { output: formatLocations(result, 'definition') }
       },
-      async php_references(input) {
+      async php_references(input, meta) {
         const path = target(input.file)
+        meta.branch = 'default'
+        meta.server = command[0]
         const lsp = client(path)
         const params = await lsp.position(path, input.line, input.column)
         const result = await lsp.request('textDocument/references', {
@@ -236,16 +277,20 @@ export default {
         })
         return { output: formatLocations(result, 'references') }
       },
-      async php_hover(input) {
+      async php_hover(input, meta) {
         const path = target(input.file)
+        meta.branch = 'default'
+        meta.server = command[0]
         const lsp = client(path)
         const result = await lsp.request('textDocument/hover', await lsp.position(path, input.line, input.column))
         return { output: formatHover(result) }
       },
-      async lsp_diagnostics({ file, timeoutMs: wait }) {
+      async lsp_diagnostics({ file, timeoutMs: wait }, meta) {
         const path = checkSourceFile(file, fallback)
         const server = serverFor(path, servers)
         if (!server) throw new Error(`no language server configured for ${extname(path)}`)
+        meta.branch = 'default'
+        meta.server = server.command[0]
         // A cold rust-analyzer indexes for a minute; blocking the agent that
         // long costs more than asking it to call again.
         const deadline = wait ?? 15000
@@ -267,7 +312,32 @@ export default {
         editor.add({
           ...tool,
           options: { codemode: false },
-          execute: (input) => handlers[tool.name](input ?? {}),
+          execute: async (input) => {
+            const meta = { branch: 'none', server: 'none' }
+            const started = Date.now()
+            try {
+              const result = await handlers[tool.name](input ?? {}, meta)
+              log({
+                tool: tool.name,
+                server: meta.server,
+                ok: true,
+                durationMs: Date.now() - started,
+                branch: meta.branch,
+                error: null,
+              })
+              return result
+            } catch (error) {
+              log({
+                tool: tool.name,
+                server: meta.server,
+                ok: false,
+                durationMs: Date.now() - started,
+                branch: meta.branch,
+                error: shortError(error),
+              })
+              throw error
+            }
+          },
         })
       }
     })
