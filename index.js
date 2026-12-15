@@ -2,9 +2,9 @@
 // no language server of its own (anomalyco/opencode#38528), so the plugin
 // starts the server itself and answers from it.
 
-import { appendFileSync, existsSync, mkdirSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, statSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
+import { makeLogger } from '@vasilvestre/opencode-plugin-kit'
 import { fileURLToPath } from 'node:url'
 import { clientFor, formatDiagnostics, languageId } from './client.js'
 
@@ -181,33 +181,6 @@ export const TOOLS = {
 
 // Opt-in metrics: one JSON line per tool call. An absent or empty setting is a
 // no-op, so the plugin writes nothing unless asked.
-function logTarget(options) {
-  const value = options?.log ?? process.env.OPENCODE_PLUGIN_LOG
-  if (value === true || value === '1') return join(homedir(), '.local/share/opencode/plugin-metrics.jsonl')
-  if (typeof value === 'string' && value.length > 0) return value
-  return null
-}
-
-function callLogger(options) {
-  const target = logTarget(options)
-  if (!target) return () => {}
-  let ready = false
-  return (entry) => {
-    try {
-      if (!ready) {
-        mkdirSync(dirname(target), { recursive: true })
-        ready = true
-      }
-      appendFileSync(
-        target,
-        `${JSON.stringify({ ts: new Date().toISOString(), plugin: 'opencode-lsp', event: 'call', ...entry })}\n`,
-      )
-    } catch {
-      // Metrics must never break a tool call.
-    }
-  }
-}
-
 const shortError = (error) => String(error?.message ?? error).split('\n')[0].slice(0, 200)
 
 export default {
@@ -221,7 +194,7 @@ export default {
     const fallback =
       ctx?.location?.directory ?? ctx?.location?.project?.directory ?? ctx?.directory ?? process.cwd()
     const servers = { ...DEFAULT_SERVERS, ...(options.servers ?? {}) }
-    const log = callLogger(options)
+    const log = makeLogger('opencode-lsp', options)
 
     // resolve() against the worktree, so a relative path from the agent lands
     // where the agent thinks it does.
@@ -317,7 +290,7 @@ export default {
             const started = Date.now()
             try {
               const result = await handlers[tool.name](input ?? {}, meta)
-              log({
+              log('call', {
                 tool: tool.name,
                 server: meta.server,
                 ok: true,
@@ -327,7 +300,7 @@ export default {
               })
               return result
             } catch (error) {
-              log({
+              log('call', {
                 tool: tool.name,
                 server: meta.server,
                 ok: false,

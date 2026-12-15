@@ -1,6 +1,6 @@
 {
   "name": "@vasilvestre/opencode-lsp",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Language-server tools for OpenCode v2: PHP, Twig, Python, Rust and Go diagnostics from real servers",
   "keywords": [
     "opencode",
@@ -33,6 +33,9 @@
     "README.md",
     "LICENSE"
   ],
+  "dependencies": {
+    "@vasilvestre/opencode-plugin-kit": "^0.1.1"
+  },
   "scripts": {
     "test": "node --test index.test.mjs"
   },

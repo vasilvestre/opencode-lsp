@@ -26,6 +26,9 @@ jobs:
       # Trusted publishing: npm exchanges this job's OIDC token for a
       # short-lived publish token. A NPM_TOKEN secret would win over it and
       # fail with a 404.
+      - name: Install
+        run: npm install --no-audit --no-fund
+
       - name: Use the latest npm
         run: npm install -g npm@latest
 
