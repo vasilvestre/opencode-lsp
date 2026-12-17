@@ -1,7 +1,7 @@
 {
   "name": "@vasilvestre/opencode-lsp",
   "version": "0.3.3",
-  "description": "Language-server tools for OpenCode v2: PHP, Twig, Python, Rust and Go diagnostics from real servers",
+  "description": "Language-server tools for OpenCode v2: PHP, Twig, Python, Rust, Go and TypeScript diagnostics from real servers",
   "keywords": [
     "opencode",
     "opencode-plugin",
@@ -36,8 +36,12 @@
   "dependencies": {
     "@vasilvestre/opencode-plugin-kit": "^0.1.1"
   },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "typescript-language-server": "^5.3.0"
+  },
   "scripts": {
-    "test": "node --test index.test.mjs"
+    "test": "node --test index.test.mjs integration.test.mjs"
   },
   "engines": {
     "node": ">=20"

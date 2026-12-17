@@ -1,7 +1,7 @@
 # opencode-lsp
 
-Language-server tools for OpenCode v2: PHP, Twig, Python, Rust and Go, backed
-by real language servers. OpenCode v2 runs no language server of its own
+Language-server tools for OpenCode v2: PHP, Twig, Python, Rust, Go and
+TypeScript, backed by real language servers. OpenCode v2 runs no language server of its own
 ([#38528](https://github.com/anomalyco/opencode/issues/38528)), so the plugin
 starts one and answers from it.
 
@@ -42,7 +42,7 @@ npm install -g intelephense
 | `php_definition` | intelephense | Where the symbol at this position is declared |
 | `php_references` | intelephense | Every use of the symbol across the project |
 | `php_hover` | intelephense | Signature and docblock of the symbol |
-| `lsp_diagnostics` | pyright, rust-analyzer, gopls | Errors and warnings for one Python, Rust or Go file |
+| `lsp_diagnostics` | pyright, rust-analyzer, gopls, typescript-language-server | Errors and warnings for one TypeScript, Python, Rust or Go file |
 
 ## Other languages
 
@@ -53,6 +53,11 @@ OpenCode v2 ships no language server, so `lsp_diagnostics` starts one itself:
 | Python | `pyright-langserver --stdio` | `pyproject.toml`, `setup.py`, `setup.cfg`, `requirements.txt` |
 | Rust | `rust-analyzer` | `Cargo.toml` |
 | Go | `gopls` | `go.mod` |
+| TypeScript | `typescript-language-server --stdio` | `tsconfig.json`, `jsconfig.json`, `package.json` |
+
+TypeScript covers `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and
+`.cjs`. Each extension gets the LSP language id the server expects, so a
+`.tsx` file is not treated as plain TypeScript.
 
 The server indexes the whole project, so the file that marks the project root
 also decides which files the server sees. Add another language with a plugin
@@ -137,7 +142,11 @@ The plugin appends one JSON line per tool call:
 npm test
 ```
 
-The suite uses a fake language server, so it needs no PHP install.
+The unit tests use a fake language server, so they need no PHP install.
+`integration.test.mjs` runs the real `typescript-language-server` through
+`lsp_diagnostics`. Run `npm install` first: the TypeScript server is a dev
+dependency, so CI runs the test instead of skipping it. The test still skips
+when the binary is not on `PATH`.
 
 ## License
 

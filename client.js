@@ -65,17 +65,19 @@ export function formatDiagnostics(diagnostics, file) {
 }
 
 export class PhpLsp {
-  constructor({ command = ['intelephense', '--stdio'], root, timeoutMs = 30000, initializationOptions = null, language = languageId }) {
+  constructor({ command = ['intelephense', '--stdio'], root, timeoutMs = 30000, initializationOptions = null, language = languageId, refresh = 'reopen' }) {
     this.command = command
     this.root = root
     this.timeoutMs = timeoutMs
     this.initializationOptions = initializationOptions
     this.language = language
+    this.refresh = refresh
     this.child = null
     this.state = { buffer: Buffer.alloc(0) }
     this.nextId = 1
     this.pending = new Map()
     this.diagnostics = new Map()
+    this.versions = new Map()
     this.waiters = new Map()
     this.opened = new Set()
     this.stderr = ''
@@ -256,6 +258,7 @@ export class PhpLsp {
       },
     })
     this.opened.add(uri)
+    this.versions.set(uri, 1)
     return uri
   }
 
@@ -263,13 +266,27 @@ export class PhpLsp {
   // didOpen and answers from that copy, so a second check of an edited file
   // would report the first version. didClose + didOpen forces a new publish on
   // every server tested (pyright, gopls, rust-analyzer).
+  // typescript-language-server publishes an empty list on didClose, which would
+  // be mistaken for the answer, so it refreshes through didChange instead.
   async sync(file) {
-    const uri = await this.open(file)
-    if (this.opened.has(uri)) {
-      this.notify({ jsonrpc: '2.0', method: 'textDocument/didClose', params: { textDocument: { uri } } })
-      this.opened.delete(uri)
-      this.diagnostics.delete(uri)
+    const uri = pathToFileURL(file).href
+    if (!this.opened.has(uri)) return this.open(file)
+    if (this.refresh === 'change') {
+      const version = (this.versions.get(uri) ?? 1) + 1
+      this.versions.set(uri, version)
+      this.notify({
+        jsonrpc: '2.0',
+        method: 'textDocument/didChange',
+        params: {
+          textDocument: { uri, version },
+          contentChanges: [{ text: readFileSync(file, 'utf8') }],
+        },
+      })
+      return uri
     }
+    this.notify({ jsonrpc: '2.0', method: 'textDocument/didClose', params: { textDocument: { uri } } })
+    this.opened.delete(uri)
+    this.diagnostics.delete(uri)
     return this.open(file)
   }
 
@@ -361,11 +378,11 @@ export function createClient(options) {
 // second one doubles the cost for no benefit.
 const clients = new Map()
 
-export function clientFor({ root, command, timeoutMs, initializationOptions, language }) {
+export function clientFor({ root, command, timeoutMs, initializationOptions, language, refresh }) {
   const key = `${root}|${(command ?? []).join(' ')}`
   let client = clients.get(key)
   if (!client) {
-    client = new PhpLsp({ root, command, timeoutMs, initializationOptions, language })
+    client = new PhpLsp({ root, command, timeoutMs, initializationOptions, language, refresh })
     clients.set(key, client)
   }
   return client

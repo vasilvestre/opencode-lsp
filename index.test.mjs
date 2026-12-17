@@ -16,6 +16,7 @@ import plugin, {
   checkSourceFile,
   formatHover,
   formatLocations as locations,
+  languageFor,
   markerRoot,
   projectRoot,
   serverFor,
@@ -302,6 +303,42 @@ test('the registered diagnostics tool returns the server errors', async () => {
   }
 })
 
+test('every successful tool returns a visible content block and output', async () => {
+  const dir = project()
+  const added = []
+  writeFileSync(join(dir, 'app.py'), 'x: int = "bad"\n')
+  const ctx = {
+    options: {
+      command: [process.execPath, FAKE],
+      timeoutMs: 5000,
+      servers: {
+        python: { command: [process.execPath, FAKE], extensions: ['.py'], markers: ['pyproject.toml'] },
+      },
+    },
+    directory: dir,
+    tool: { transform: async (fn) => fn({ add: (tool) => added.push(tool) }) },
+  }
+  try {
+    await plugin.setup(ctx)
+    const calls = [
+      ['php_diagnostics', { file: 'Broken.php' }],
+      ['php_definition', { file: 'Broken.php', line: 21, column: 10 }],
+      ['php_references', { file: 'Broken.php', line: 21, column: 10 }],
+      ['php_hover', { file: 'Broken.php', line: 21, column: 10 }],
+      ['lsp_diagnostics', { file: 'app.py' }],
+    ]
+    for (const [name, input] of calls) {
+      const tool = added.find((t) => t.name === name)
+      const result = await tool.execute(input)
+      assert.equal(typeof result.content, 'string', name)
+      assert.ok(result.content.length > 0, name)
+      assert.equal(result.content, result.output, name)
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('a bad call throws a readable error', async () => {
   const dir = project()
   const added = []
@@ -323,7 +360,25 @@ test('serverFor maps an extension to its language and server', () => {
   assert.equal(serverFor('a/b/app.py', DEFAULT_SERVERS).language, 'python')
   assert.equal(serverFor('main.rs', DEFAULT_SERVERS).command[0], 'rust-analyzer')
   assert.equal(serverFor('main.go', DEFAULT_SERVERS).language, 'go')
-  assert.equal(serverFor('page.tsx', DEFAULT_SERVERS), undefined)
+  assert.equal(serverFor('page.ts', DEFAULT_SERVERS).language, 'typescript')
+  assert.equal(serverFor('page.tsx', DEFAULT_SERVERS).command[0], 'typescript-language-server')
+  assert.equal(serverFor('Main.java', DEFAULT_SERVERS), undefined)
+})
+
+test('languageFor maps file extensions to LSP language ids', () => {
+  const ts = serverFor('app.ts', DEFAULT_SERVERS)
+  assert.equal(languageFor(ts, 'src/app.ts'), 'typescript')
+  assert.equal(languageFor(ts, 'src/app.mts'), 'typescript')
+  assert.equal(languageFor(ts, 'src/app.cts'), 'typescript')
+  assert.equal(languageFor(ts, 'src/app.tsx'), 'typescriptreact')
+  assert.equal(languageFor(ts, 'src/app.js'), 'javascript')
+  assert.equal(languageFor(ts, 'src/app.mjs'), 'javascript')
+  assert.equal(languageFor(ts, 'src/app.cjs'), 'javascript')
+  assert.equal(languageFor(ts, 'src/app.jsx'), 'javascriptreact')
+  assert.equal(languageFor(serverFor('app.py', DEFAULT_SERVERS), 'app.py'), 'python')
+  assert.equal(languageFor(serverFor('main.rs', DEFAULT_SERVERS), 'main.rs'), 'rust')
+  assert.equal(languageFor(serverFor('main.go', DEFAULT_SERVERS), 'main.go'), 'go')
+  assert.equal(languageFor({ language: 'java' }, 'Main.java'), 'java')
 })
 
 test('markerRoot walks up to the project file, then falls back', () => {
@@ -336,6 +391,23 @@ test('markerRoot walks up to the project file, then falls back', () => {
   assert.equal(markerRoot(file, ['pyproject.toml'], '/nowhere'), dir)
   assert.equal(markerRoot(file, ['Cargo.toml'], '/nowhere'), '/nowhere')
   rmSync(dir, { recursive: true, force: true })
+})
+
+test('markerRoot finds tsconfig.json and package.json for TypeScript', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'marker-ts-'))
+  const deep = join(dir, 'src')
+  mkdirSync(deep, { recursive: true })
+  const file = join(deep, 'app.ts')
+  writeFileSync(file, 'export const n = 1\n')
+  try {
+    writeFileSync(join(dir, 'tsconfig.json'), '{}')
+    assert.equal(markerRoot(file, DEFAULT_SERVERS.typescript.markers, '/nowhere'), dir)
+    rmSync(join(dir, 'tsconfig.json'))
+    writeFileSync(join(dir, 'package.json'), '{}')
+    assert.equal(markerRoot(file, DEFAULT_SERVERS.typescript.markers, '/nowhere'), dir)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 test('checkSourceFile accepts a non-PHP file and rejects a missing one', () => {

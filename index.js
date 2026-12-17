@@ -40,6 +40,22 @@ export const DEFAULT_SERVERS = {
   },
   rust: { command: ['rust-analyzer'], extensions: ['.rs'], markers: ['Cargo.toml'] },
   go: { command: ['gopls'], extensions: ['.go'], markers: ['go.mod'] },
+  typescript: {
+    command: ['typescript-language-server', '--stdio'],
+    extensions: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'],
+    markers: ['tsconfig.json', 'jsconfig.json', 'package.json'],
+    refresh: 'change',
+    languageIds: {
+      '.ts': 'typescript',
+      '.mts': 'typescript',
+      '.cts': 'typescript',
+      '.tsx': 'typescriptreact',
+      '.js': 'javascript',
+      '.mjs': 'javascript',
+      '.cjs': 'javascript',
+      '.jsx': 'javascriptreact',
+    },
+  },
 }
 
 export function serverFor(file, servers) {
@@ -48,6 +64,14 @@ export function serverFor(file, servers) {
     if (server.extensions.includes(extension)) return { language, ...server }
   }
   return undefined
+}
+
+// The language id a server expects for a file. TypeScript tells TypeScript,
+// JavaScript and their JSX variants apart by extension; other servers take
+// the language name they are keyed by.
+export function languageFor(server, file) {
+  const extension = extname(file).toLowerCase()
+  return server.languageIds?.[extension] ?? server.language ?? null
 }
 
 // The server indexes a project, not a file, so the root is the nearest
@@ -165,7 +189,7 @@ export const TOOLS = {
   lsp_diagnostics: {
     name: 'lsp_diagnostics',
     description:
-      'Errors and warnings for one Python, Rust or Go file, from that language server. Use it after an edit, before running a build or a test suite. PHP and Twig go to php_diagnostics.',
+      'Errors and warnings for one TypeScript, Python, Rust or Go file, from that language server. Use it after an edit, before running a build or a test suite. PHP and Twig go to php_diagnostics.',
     input: {
       type: 'object',
       properties: {
@@ -182,6 +206,8 @@ export const TOOLS = {
 // Opt-in metrics: one JSON line per tool call. An absent or empty setting is a
 // no-op, so the plugin writes nothing unless asked.
 const shortError = (error) => String(error?.message ?? error).split('\n')[0].slice(0, 200)
+// `content` is the visible result block; `output` stays for the declared schema.
+const reply = (text) => ({ content: text, output: text })
 
 export default {
   id: 'vasilvestre.opencode-lsp',
@@ -224,11 +250,11 @@ export default {
           // The push that follows the index is the real answer; the earlier
           // empty one is cached, so read past it.
           const fresh = await lsp.waitForDiagnostics(uri, 15000, { fresh: true })
-          if (fresh !== null) return { output: formatDiagnostics(fresh, path) }
+          if (fresh !== null) return reply(formatDiagnostics(fresh, path))
         }
         const diagnostics = await lsp.waitForDiagnostics(uri, timeoutMs)
-        if (diagnostics === null) return { output: `${path}: no diagnostics arrived within ${timeoutMs}ms` }
-        return { output: formatDiagnostics(diagnostics, path) }
+        if (diagnostics === null) return reply(`${path}: no diagnostics arrived within ${timeoutMs}ms`)
+        return reply(formatDiagnostics(diagnostics, path))
       },
       async php_definition(input, meta) {
         const path = target(input.file)
@@ -236,7 +262,7 @@ export default {
         meta.server = command[0]
         const lsp = client(path)
         const result = await lsp.request('textDocument/definition', await lsp.position(path, input.line, input.column))
-        return { output: formatLocations(result, 'definition') }
+        return reply(formatLocations(result, 'definition'))
       },
       async php_references(input, meta) {
         const path = target(input.file)
@@ -248,7 +274,7 @@ export default {
           ...params,
           context: { includeDeclaration: true },
         })
-        return { output: formatLocations(result, 'references') }
+        return reply(formatLocations(result, 'references'))
       },
       async php_hover(input, meta) {
         const path = target(input.file)
@@ -256,7 +282,7 @@ export default {
         meta.server = command[0]
         const lsp = client(path)
         const result = await lsp.request('textDocument/hover', await lsp.position(path, input.line, input.column))
-        return { output: formatHover(result) }
+        return reply(formatHover(result))
       },
       async lsp_diagnostics({ file, timeoutMs: wait }, meta) {
         const path = checkSourceFile(file, fallback)
@@ -271,12 +297,13 @@ export default {
           root: markerRoot(path, [...server.markers, '.git'], fallback),
           command: server.command,
           timeoutMs,
-          language: () => server.language,
+          language: (opened) => languageFor(server, opened),
+          refresh: server.refresh,
         })
         const diagnostics = await lsp.check(path, deadline)
         if (diagnostics === null)
-          return { output: `${path}: ${server.command[0]} has not answered yet (starting or indexing). Call again in a few seconds.` }
-        return { output: formatDiagnostics(diagnostics, path) }
+          return reply(`${path}: ${server.command[0]} has not answered yet (starting or indexing). Call again in a few seconds.`)
+        return reply(formatDiagnostics(diagnostics, path))
       },
     }
 

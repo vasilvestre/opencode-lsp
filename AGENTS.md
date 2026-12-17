@@ -5,7 +5,8 @@
 One OpenCode v2 plugin. It starts a language server and answers five tools from
 it, because OpenCode v2 runs no language server of its own
 ([#38528](https://github.com/anomalyco/opencode/issues/38528)). PHP and Twig use
-intelephense or Symfony Language Tools; Python, Rust and Go use their own server.
+intelephense or Symfony Language Tools; Python, Rust, Go and TypeScript use
+their own server.
 
 ## Layout
 
@@ -13,8 +14,9 @@ intelephense or Symfony Language Tools; Python, Rust and Go use their own server
 | --- | --- |
 | `index.js` | The plugin: tools, schemas, `DEFAULT_SERVERS`, the Symfony switch |
 | `client.js` | LSP client over stdio, one process per project root |
-| `index.test.mjs` | The whole test suite, `node --test` |
-| `fixtures/fake-lsp.mjs` | A fake server, so the suite needs no PHP |
+| `index.test.mjs` | Unit tests, `node --test` |
+| `integration.test.mjs` | Runs the real `typescript-language-server`, skips when missing |
+| `fixtures/fake-lsp.mjs` | A fake server, so the unit tests need no PHP |
 
 ## Hard rules
 
@@ -30,8 +32,19 @@ intelephense or Symfony Language Tools; Python, Rust and Go use their own server
   rust-analyzer only answers `textDocument/diagnostic`, and only after it has
   indexed. `client.check()` picks the mode from `capabilities.diagnosticProvider`,
   so a new server needs no special case.
-- A tool returns `{ output: string }` and declares `output` in its schema. A bare
-  string crashes the runtime.
+- A tool returns `{ content: string, output: string }` and declares `output` in
+  its schema. `content` is the visible result in the web UI; `output` is the
+  structured value. A bare string crashes the runtime and `output` alone shows
+  an empty result.
+- `lsp_diagnostics` maps the file extension to the LSP language id via
+  `languageFor(server, file)`. TypeScript needs `typescript` for `.ts`, `.mts`
+  and `.cts`, `typescriptreact` for `.tsx`, `javascript` for `.js`, `.mjs` and
+  `.cjs`, and `javascriptreact` for `.jsx`. Python, Rust and Go keep their
+  server's language name. The client calls the resolver per file, so a cached
+  client stays correct when the next file has a different extension.
+- `typescript-language-server` publishes an empty diagnostics list when a file
+  closes, so its server config sets `refresh: 'change'` and the client sends a
+  full-text `didChange` instead of closing and reopening the document.
 - The only runtime dependency is `@vasilvestre/opencode-plugin-kit`; everything
   else uses `node:` builtins.
 
@@ -50,6 +63,8 @@ either and the tool answers "no diagnostics" in 200 ms, which is false.
 npm test
 node --check index.js
 node --check client.js
+node --check index.test.mjs
+node --check integration.test.mjs
 ```
 
 ## Release
