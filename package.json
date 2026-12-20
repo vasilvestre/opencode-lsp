@@ -1,7 +1,7 @@
 {
   "name": "@vasilvestre/opencode-lsp",
   "version": "0.4.0",
-  "description": "Language-server tools for OpenCode v2: PHP, Twig, Python, Rust, Go and TypeScript diagnostics from real servers",
+  "description": "Language-server tools for OpenCode v2: PHP, Twig, TypeScript, Python, Rust and Go diagnostics, plus PHP definition, references and hover.",
   "keywords": [
     "opencode",
     "opencode-plugin",
