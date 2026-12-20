@@ -1,9 +1,6 @@
 # opencode-lsp
 
-Language-server tools for OpenCode v2: PHP, Twig, Python, Rust, Go and
-TypeScript, backed by real language servers. OpenCode v2 runs no language server of its own
-([#38528](https://github.com/anomalyco/opencode/issues/38528)), so the plugin
-starts one and answers from it.
+Language-server tools for OpenCode v2. PHP, Twig, TypeScript, Python, Rust and Go get diagnostics from a real language server, and PHP also gets definition, references and hover. OpenCode v2 runs no language server of its own ([#38528](https://github.com/anomalyco/opencode/issues/38528)), so the plugin starts one for you and answers from it.
 
 ```
 php_diagnostics   templates/Admin/Page/_treeWithButtons.html.twig
