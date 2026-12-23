@@ -2,7 +2,7 @@
 // no language server of its own (anomalyco/opencode#38528), so the plugin
 // starts the server itself and answers from it.
 
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, statSync } from 'node:fs'
 import { dirname, extname, join, resolve } from 'node:path'
 import { makeLogger } from '@vasilvestre/opencode-plugin-kit'
 import { fileURLToPath } from 'node:url'
@@ -28,6 +28,48 @@ export function projectRoot(file, fallback) {
     if (parent === dir) return fallback
     dir = parent
   }
+}
+
+const PHP_FILE = /\.(php|twig)$/i
+const SCAN_DEPTH = 4
+const SCAN_LIMIT = 3000
+
+// Whether the project holds PHP. The four PHP tools cost about 500 tokens in
+// every request, so a project without PHP does not get them. The scan is
+// shallow and bounded. When it stops early the answer is yes: a tool too many
+// costs less than a missing one.
+export function hasPhp(root) {
+  let seen = 0
+  let level = [root]
+  for (let depth = 0; depth < SCAN_DEPTH && level.length > 0; depth += 1) {
+    const next = []
+    for (const dir of level) {
+      let entries
+      try {
+        entries = readdirSync(dir, { withFileTypes: true })
+      } catch {
+        continue
+      }
+      for (const entry of entries) {
+        seen += 1
+        if (seen > SCAN_LIMIT) return true
+        if (entry.name === 'composer.json' || entry.name === '.symfony-lsp.json') return true
+        if (entry.isDirectory()) {
+          if (entry.name !== 'node_modules' && !entry.name.startsWith('.')) next.push(join(dir, entry.name))
+        } else if (PHP_FILE.test(entry.name)) return true
+      }
+    }
+    level = next
+  }
+  return false
+}
+
+// A tool call that shows PHP has arrived in the session.
+export function touchesPhp(input) {
+  if (!input || typeof input !== 'object') return false
+  const file = input.filePath ?? input.file_path ?? input.path
+  if (typeof file === 'string' && (PHP_FILE.test(file) || file.endsWith('composer.json'))) return true
+  return typeof input.command === 'string' && /\.(php|twig)\b|\bcomposer\b/i.test(input.command)
 }
 
 // Languages whose server was already installed when this was written. A user
@@ -307,8 +349,25 @@ export default {
       },
     }
 
+    // `php` option: true always adds the PHP tools, false never does. By default
+    // they follow the project.
+    let php = typeof options.php === 'boolean' ? options.php : hasPhp(fallback)
+    if (!php && options.php !== false && typeof ctx.tool.hook === 'function') {
+      await ctx.tool.hook('execute.after', async (event) => {
+        // A throwing hook breaks the tool call. Never let it out.
+        try {
+          if (php || !touchesPhp(event?.input)) return
+          php = true
+          await ctx.tool.reload?.()
+        } catch {
+          // the tools stay as they were
+        }
+      })
+    }
+
     await ctx.tool.transform((editor) => {
       for (const tool of Object.values(TOOLS)) {
+        if (!php && tool.name.startsWith('php_')) continue
         editor.add({
           ...tool,
           options: { codemode: false },
