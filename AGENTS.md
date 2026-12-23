@@ -28,6 +28,8 @@ their own server.
   `symfony-lsp` answers `null` for all three; do not route them there.
 - The plugin reads `.symfony-lsp.json` only to decide which server to use. The
   server reads it itself. Do not parse its contents here.
+- The PHP tools follow the project: `hasPhp()` decides at setup, `touchesPhp()`
+  brings them back mid-session. When the scan is unsure, it answers yes.
 - Diagnostics arrive two ways. pyright, gopls and symfony-lsp push them;
   rust-analyzer only answers `textDocument/diagnostic`, and only after it has
   indexed. `client.check()` picks the mode from `capabilities.diagnosticProvider`,

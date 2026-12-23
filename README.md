@@ -41,6 +41,12 @@ npm install -g intelephense
 | `php_hover` | intelephense | Signature and docblock of the symbol |
 | `lsp_diagnostics` | pyright, rust-analyzer, gopls, typescript-language-server | Errors and warnings for one TypeScript, Python, Rust or Go file |
 
+The four PHP tools are present only when the project holds PHP: a `composer.json`,
+a `.symfony-lsp.json`, or a PHP or Twig file in the first four directory levels.
+Without PHP they would cost about 500 tokens in every request. They appear during
+a session as soon as a tool call names a PHP or Twig file, or runs `composer`.
+Set `"php": true` in the plugin options to keep them always, or `false` to drop them.
+
 ## Other languages
 
 OpenCode v2 ships no language server, so `lsp_diagnostics` starts one itself:

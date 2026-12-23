@@ -15,6 +15,8 @@ import plugin, {
   checkFile,
   checkSourceFile,
   formatHover,
+  hasPhp,
+  touchesPhp,
   formatLocations as locations,
   languageFor,
   markerRoot,
@@ -202,6 +204,66 @@ test('setup registers the four tools on the tool draft', async () => {
       assert.equal(tool.options.codemode, false)
       assert.ok(tool.input.properties.file)
     }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a project without PHP gets no PHP tool until PHP shows up', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'no-php-'))
+  mkdirSync(join(dir, 'node_modules', 'x'), { recursive: true })
+  writeFileSync(join(dir, 'node_modules', 'x', 'a.php'), '')
+  writeFileSync(join(dir, 'package.json'), '{}')
+  const start = async (options = {}) => {
+    const state = { names: [], reloads: 0 }
+    const run = (fn) => {
+      state.names = []
+      fn({ add: (tool) => state.names.push(tool.name) })
+    }
+    await plugin.setup({
+      options,
+      directory: dir,
+      tool: {
+        transform: async (fn) => { state.build = fn; run(fn) },
+        reload: async () => { state.reloads += 1; run(state.build) },
+        hook: async (_name, fn) => { state.after = fn },
+      },
+    })
+    return state
+  }
+  try {
+    const auto = await start()
+    assert.deepEqual(auto.names, ['lsp_diagnostics'])
+    await auto.after({ input: { path: 'src/a.js' } })
+    await auto.after(undefined)
+    assert.equal(auto.reloads, 0)
+    await auto.after({ input: { path: 'src/A.php' } })
+    await auto.after({ input: { path: 'src/B.php' } })
+    assert.equal(auto.reloads, 1)
+    assert.equal(auto.names.length, 5)
+    assert.equal((await start({ php: true })).names.length, 5)
+    const never = await start({ php: false })
+    assert.deepEqual(never.names, ['lsp_diagnostics'])
+    assert.equal(never.after, undefined)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('hasPhp reads a nested project and says yes when it cannot finish', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'php-scan-'))
+  try {
+    assert.equal(hasPhp(dir), false)
+    assert.equal(hasPhp(join(dir, 'missing')), false)
+    mkdirSync(join(dir, 'apps', 'api', 'src'), { recursive: true })
+    writeFileSync(join(dir, 'apps', 'api', 'src', 'A.php'), '')
+    assert.equal(hasPhp(dir), true)
+    const big = join(dir, 'apps', 'big')
+    mkdirSync(big)
+    for (let i = 0; i < 3001; i += 1) writeFileSync(join(big, `${i}.txt`), '')
+    assert.equal(hasPhp(big), true)
+    assert.equal(touchesPhp({ command: 'composer require x/y' }), true)
+    assert.equal(touchesPhp({ command: 'npm test' }), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
