@@ -9,7 +9,7 @@ php_diagnostics   templates/Admin/Page/_treeWithButtons.html.twig
 templates/Admin/Page/_treeWithButtons.html.twig:5:21 error [symfony]: Route "app_page" requires parameter "slug".
 
 php_definition   src/Fixture/PageFixture.php:29:12
-/home/vsilvestre/projects/akawaka/smsp/src/Entity/Page.php:48:7
+/path/to/project/src/Entity/Page.php:48:7
 ```
 
 ## Install
