@@ -2,6 +2,8 @@
 
 Language-server tools for OpenCode v2. PHP, Twig, TypeScript, Python, Rust and Go get diagnostics from a real language server, and PHP also gets definition, references and hover. OpenCode v2 runs no language server of its own ([#38528](https://github.com/anomalyco/opencode/issues/38528)), so the plugin starts one for you and answers from it.
 
+This project is not built by the OpenCode team and is not affiliated with it in any way.
+
 ```
 php_diagnostics   templates/Admin/Page/_treeWithButtons.html.twig
 templates/Admin/Page/_treeWithButtons.html.twig:5:21 error [symfony]: Route "app_page" requires parameter "slug".
