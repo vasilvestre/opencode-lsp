@@ -203,7 +203,8 @@ test('setup registers the four tools on the tool draft', async () => {
     await plugin.setup(ctx)
     assert.deepEqual(added.map(toolName).sort(), Object.keys(TOOLS).sort())
     for (const tool of added) {
-      assert.equal(tool.options.codemode, false)
+      assert.ok(tool.options.namespace)
+      assert.notEqual(tool.options.codemode, false)
       assert.ok(tool.input.properties.file)
     }
   } finally {
@@ -265,6 +266,7 @@ test('hasPhp reads a nested project and says yes when it cannot finish', () => {
     for (let i = 0; i < 3001; i += 1) writeFileSync(join(big, `${i}.txt`), '')
     assert.equal(hasPhp(big), true)
     assert.equal(touchesPhp({ command: 'composer require x/y' }), true)
+    assert.equal(touchesPhp({ code: 'await tools.read({ file: "src/a.php" })' }), true)
     assert.equal(touchesPhp({ command: 'npm test' }), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })

@@ -69,6 +69,7 @@ export function touchesPhp(input) {
   if (!input || typeof input !== 'object') return false
   const file = input.filePath ?? input.file_path ?? input.path
   if (typeof file === 'string' && (PHP_FILE.test(file) || file.endsWith('composer.json'))) return true
+  if (typeof input.code === 'string' && /\.(php|twig)\b|\bcomposer\b/i.test(input.code)) return true
   return typeof input.command === 'string' && /\.(php|twig)\b|\bcomposer\b/i.test(input.command)
 }
 
@@ -376,7 +377,7 @@ export default {
         if (!php && fullName.startsWith('php_')) continue
         editor.add({
           ...tool,
-          options: { namespace: tool.namespace, codemode: false },
+          options: { namespace: tool.namespace },
           execute: async (input) => {
             const meta = { branch: 'none', server: 'none' }
             const started = Date.now()
