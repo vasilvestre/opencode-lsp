@@ -46,7 +46,7 @@ test(
     }
     try {
       await plugin.setup(ctx)
-      const tool = added.find((item) => item.name === 'lsp_diagnostics')
+      const tool = added.find((item) => (item.options?.namespace ? `${item.options.namespace}_${item.name}` : item.name) === 'lsp_diagnostics')
       let output = ''
       // A cold tsserver can publish an empty syntax pass before the semantic
       // error; a second call sees the loaded project.

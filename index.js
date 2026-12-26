@@ -204,32 +204,37 @@ const FILE_SCHEMA = {
 
 export const TOOLS = {
   php_diagnostics: {
-    name: 'php_diagnostics',
+    namespace: 'php',
+    name: 'diagnostics',
     description:
       'Errors and warnings for one PHP or Twig file. In a Symfony project with a .symfony-lsp.json file, it also reports missing route parameters, missing templates and deprecated config keys. Use it before running a build or a test suite.',
     input: FILE_SCHEMA,
     output: TEXT_OUTPUT,
   },
   php_definition: {
-    name: 'php_definition',
+    namespace: 'php',
+    name: 'definition',
     description: 'Where the symbol at this position is declared.',
     input: POSITION_SCHEMA,
     output: TEXT_OUTPUT,
   },
   php_references: {
-    name: 'php_references',
+    namespace: 'php',
+    name: 'references',
     description: 'Every place the symbol at this position is used across the project.',
     input: POSITION_SCHEMA,
     output: TEXT_OUTPUT,
   },
   php_hover: {
-    name: 'php_hover',
+    namespace: 'php',
+    name: 'hover',
     description: 'Signature and docblock of the symbol at this position.',
     input: POSITION_SCHEMA,
     output: TEXT_OUTPUT,
   },
   lsp_diagnostics: {
-    name: 'lsp_diagnostics',
+    namespace: 'lsp',
+    name: 'diagnostics',
     description:
       'Errors and warnings for one TypeScript, Python, Rust or Go file, from that language server. Use it after an edit, before running a build or a test suite. PHP and Twig go to php_diagnostics.',
     input: {
@@ -367,17 +372,18 @@ export default {
 
     await ctx.tool.transform((editor) => {
       for (const tool of Object.values(TOOLS)) {
-        if (!php && tool.name.startsWith('php_')) continue
+        const fullName = `${tool.namespace}_${tool.name}`
+        if (!php && fullName.startsWith('php_')) continue
         editor.add({
           ...tool,
-          options: { codemode: false },
+          options: { namespace: tool.namespace, codemode: false },
           execute: async (input) => {
             const meta = { branch: 'none', server: 'none' }
             const started = Date.now()
             try {
-              const result = await handlers[tool.name](input ?? {}, meta)
+              const result = await handlers[fullName](input ?? {}, meta)
               log('call', {
-                tool: tool.name,
+                tool: fullName,
                 server: meta.server,
                 ok: true,
                 durationMs: Date.now() - started,
@@ -387,7 +393,7 @@ export default {
               return result
             } catch (error) {
               log('call', {
-                tool: tool.name,
+                tool: fullName,
                 server: meta.server,
                 ok: false,
                 durationMs: Date.now() - started,

@@ -187,6 +187,8 @@ test('a request to a dead server fails instead of hanging', async () => {
   }
 })
 
+const toolName = (t) => (t.options?.namespace ? `${t.options.namespace}_${t.name}` : t.name)
+
 test('setup registers the four tools on the tool draft', async () => {
   const dir = project()
   const added = []
@@ -199,7 +201,7 @@ test('setup registers the four tools on the tool draft', async () => {
   }
   try {
     await plugin.setup(ctx)
-    assert.deepEqual(added.map((t) => t.name).sort(), Object.keys(TOOLS).sort())
+    assert.deepEqual(added.map(toolName).sort(), Object.keys(TOOLS).sort())
     for (const tool of added) {
       assert.equal(tool.options.codemode, false)
       assert.ok(tool.input.properties.file)
@@ -218,7 +220,7 @@ test('a project without PHP gets no PHP tool until PHP shows up', async () => {
     const state = { names: [], reloads: 0 }
     const run = (fn) => {
       state.names = []
-      fn({ add: (tool) => state.names.push(tool.name) })
+      fn({ add: (tool) => state.names.push(toolName(tool)) })
     }
     await plugin.setup({
       options,
@@ -309,7 +311,7 @@ test('a relative path resolves against ctx.location.directory', async () => {
   }
   try {
     await plugin.setup(ctx)
-    const tool = added.find((t) => t.name === 'php_diagnostics')
+    const tool = added.find((t) => toolName(t) === 'php_diagnostics')
     const { output } = await tool.execute({ file: 'Broken.php' })
     assert.match(output, /:5:3 error \[phpstan\]/)
   } finally {
@@ -328,7 +330,7 @@ test('the log option writes one JSON line per tool call', async () => {
   }
   try {
     await plugin.setup(ctx)
-    const tool = added.find((t) => t.name === 'php_diagnostics')
+    const tool = added.find((t) => toolName(t) === 'php_diagnostics')
     await tool.execute({ file: 'Broken.php' })
     const lines = readFileSync(logFile, 'utf8').trim().split('\n')
     assert.equal(lines.length, 1)
@@ -357,7 +359,7 @@ test('the registered diagnostics tool returns the server errors', async () => {
   }
   try {
     await plugin.setup(ctx)
-    const tool = added.find((t) => t.name === 'php_diagnostics')
+    const tool = added.find((t) => toolName(t) === 'php_diagnostics')
     const { output } = await tool.execute({ file: 'Broken.php' })
     assert.match(output, /:5:3 error \[phpstan\]/)
   } finally {
@@ -390,7 +392,7 @@ test('every successful tool returns a visible content block and output', async (
       ['lsp_diagnostics', { file: 'app.py' }],
     ]
     for (const [name, input] of calls) {
-      const tool = added.find((t) => t.name === name)
+      const tool = added.find((t) => toolName(t) === name)
       const result = await tool.execute(input)
       assert.equal(typeof result.content, 'string', name)
       assert.ok(result.content.length > 0, name)
@@ -411,7 +413,7 @@ test('a bad call throws a readable error', async () => {
   }
   try {
     await plugin.setup(ctx)
-    const tool = added.find((t) => t.name === 'php_diagnostics')
+    const tool = added.find((t) => toolName(t) === 'php_diagnostics')
     await assert.rejects(() => tool.execute({ file: 'missing.php' }), /no such file/)
   } finally {
     rmSync(dir, { recursive: true, force: true })
