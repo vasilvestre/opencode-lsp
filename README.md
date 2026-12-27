@@ -4,6 +4,8 @@ Language-server tools for OpenCode v2. PHP, Twig, TypeScript, Python, Rust and G
 
 This project is not built by the OpenCode team and is not affiliated with it in any way.
 
+Only OpenCode v2 is supported. OpenCode v1 is not.
+
 ```
 php_diagnostics   templates/Admin/Page/_treeWithButtons.html.twig
 templates/Admin/Page/_treeWithButtons.html.twig:5:21 error [symfony]: Route "app_page" requires parameter "slug".
